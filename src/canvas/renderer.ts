@@ -20,6 +20,12 @@ export type CircleConfig = {
     color: string;
 }
 
+export type CornerConfig = {
+    type: "corner";
+    edge: Point;
+    lines: LineConfig[];
+}
+
 type Angles = {
     angle1: number;
     angle2: number;
@@ -37,10 +43,18 @@ export type View = {
 // State variables
 let queued = false;
 let view: View;
-let drawQueue: (CircleConfig | LineConfig)[] = [];
+let drawQueue: (CircleConfig | LineConfig | CornerConfig)[] = [];
 
 
 // Helpers
+const getAllLines = (): LineConfig[] => {
+    return drawQueue.flatMap(obj => {
+        if (obj.type === "line") return [obj];
+        if (obj.type === "corner") return obj.lines;
+        return [];
+    });
+}
+
 const drawAxes = () => {
     const { ctx, w, h, dpr } = view;
 
@@ -120,7 +134,7 @@ const createLine = (startLocation: Point | CircleConfig, endLocation?: Point, an
         p1: startPoint,
         p2: { x: px + dx * lineLength, y: py + dy * lineLength },
         p3: { x: px + t * dx, y: py + t * dy }
-    };
+    } as LineConfig;
 }
 
 const createRandomLine = (startLocation: Point | CircleConfig): LineConfig => {
@@ -183,6 +197,18 @@ const createRandomLine = (startLocation: Point | CircleConfig): LineConfig => {
         p3: hit!
     };
 }
+
+/*const calculateIntersection = (yArm: LineConfig, line: LineConfig): Point => {
+
+}
+
+function intersect(p1, p2, p3, p4) {
+    const d1 = [p2[0] - p1[0], p2[1] - p1[1]];
+    const d2 = [p4[0] - p3[0], p4[1] - p3[1]];
+    const den = d1[0] * d2[1] - d1[1] * d2[0];
+    const t = ((p3[0] - p1[0]) * d2[1] - (p3[1] - p1[1]) * d2[0]) / den;
+    return [p1[0] + t * d1[0], p1[1] + t * d1[1]];
+}*/
 
 const generateAngles = (): Angles => {
     let extraGaps: number[];
@@ -262,23 +288,24 @@ export const drawCircle = (
     return circle;
 }
 
+
+
 export const drawBoxCorner = (x: number, y: number) => {
     if (currentMode !== "Box") {
         throw new Error("Not the right mode to guarantee this is appropriate.");
     }
 
-    // In box mode, the first line will be a part of the y, so this is correct
+    // In box mode, the only direct lines in the drawqueue will be the initial Y arms
     const lines = drawQueue.filter((obj): obj is LineConfig => obj.type === "line").slice(0, 3);
     if (lines.length !== 3) {
         // This shouldn't be a problem, but just in case
         throw new Error("The lines that should make up the Y are not present.")
     }
 
+    // helpers
     const origin = lines[0]!.p1;
-    const inputAngle = Math.atan2(
-        y - origin.y,
-        x - origin.x
-    );
+    const targetPoint = { x, y } as Point;
+
 
     // Make it range from 0 to 2Pi
     const normalize = (angle: number) => ((angle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
@@ -328,34 +355,47 @@ export const drawBoxCorner = (x: number, y: number) => {
     const selectedEdge = candidates.find(candidate => !candidate.occupied);
 
 
-
     if (!selectedEdge) {
         // If no corner can be selected, that means that this was the back corner, so all chosen points will draw to the back corner
 
         // Track a set of points (box corners) and add the ones that are a part of the Y
         const seen: Set<Point> = new Set();
-        seen.add({ x, y }); // To prevent points we add from firing
+        seen.add(targetPoint); // To prevent points we add from firing
         for (const line of lines) {
             seen.add(line.p2);
         }
 
-        drawQueue.filter((edge): edge is LineConfig => {
-            if (edge.type === "line") {
+        // Set up corner object
+        let corner: CornerConfig = {
+            type: "corner",
+            edge: targetPoint,
+            lines: []
+        };
+        
+        getAllLines().forEach(line => {
+            // If this point is already seen, skip it
+            if (seen.has(line.p2)) return false;
 
-                // If this point is already seen, skip it
-                if (seen.has(edge.p2)) return false;
+            seen.add(line.p2);
+            corner.lines.push(createLine(line.p2, targetPoint));
+            return true;
 
-                seen.add(edge.p2);
-                drawQueue.push(createLine(edge.p2, { x, y }));
-                return true;
-            }
-            return false;
         });
+
+        drawQueue.push(corner);
     }
     else {
-        // Create the corner as normal
-        drawQueue.push(createLine(selectedEdge.a as Point, { x, y }));
-        drawQueue.push(createLine(selectedEdge.b as Point, { x, y }));
+
+        // Put corner into the drawqueue
+        drawQueue.push({
+            type: "corner",
+            edge: targetPoint,
+            lines: [
+                createLine(selectedEdge.a as Point, targetPoint),
+                createLine(selectedEdge.b as Point, targetPoint)
+            ]
+        });
+
         trackEdge(selectedEdge.edge[0] ?? Infinity, selectedEdge.edge[1] ?? Infinity);
     }
 
@@ -451,6 +491,45 @@ const render = () => {
             ctx.fillStyle = circle.color;
             ctx.fill();
             continue;
+        }
+
+        if (obj.type === "corner") {
+            obj.lines.forEach(line => {
+                // Step 1: Draw lines to show the current edges of the box
+                ctx.strokeStyle = "red";
+                ctx.lineWidth = 3;
+
+                ctx.beginPath();
+                ctx.moveTo(line.p1.x, line.p1.y);
+                ctx.lineTo(line.p2.x, line.p2.y);
+                ctx.stroke();
+
+                // Step 1.5: If in line mode, draw the actual points on the line to help signify direction
+                if (currentMode === "Line") {
+                    // Start point
+                    ctx.beginPath();
+                    ctx.arc(line.p1.x, line.p1.y, 5, 0, Math.PI * 2);
+                    ctx.fillStyle = "red";
+                    ctx.fill();
+
+                    // End of sample line
+                    ctx.beginPath();
+                    ctx.arc(line.p2.x, line.p2.y, 2, 0, Math.PI * 2);
+                    ctx.fillStyle = "purple";
+                    ctx.fill();
+                }
+
+                // Step 2: Draw the line extensions
+                if (currentState === "result") {
+                    ctx.strokeStyle = "blue";
+                    ctx.lineWidth = 1;
+
+                    ctx.beginPath();
+                    ctx.moveTo(line.p2.x, line.p2.y);
+                    ctx.lineTo(line.p3.x, line.p3.y);
+                    ctx.stroke();
+                }
+            });
         }
 
         if (obj.type === "line") {
