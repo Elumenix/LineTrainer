@@ -1,4 +1,5 @@
 export const setupCanvas = (canvas: HTMLCanvasElement, callback: () => void) => {
+    canvas.style.cursor = 'crosshair';
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("2D canvas context is not available");
     const view = { ctx, w: 0, h: 0, dpr: 1 };

@@ -322,7 +322,6 @@ export const drawBoxCorner = (x: number, y: number) => {
     })).sort((a, b) => a.angle - b.angle);
 
 
-
     // Generate all three edges
     const candidates = sorted.map((current, i) => {
         const next = sorted[(i + 1) % sorted.length];
@@ -371,7 +370,7 @@ export const drawBoxCorner = (x: number, y: number) => {
             edge: targetPoint,
             lines: []
         };
-        
+
         getAllLines().forEach(line => {
             // If this point is already seen, skip it
             if (seen.has(line.p2)) return false;
@@ -379,7 +378,6 @@ export const drawBoxCorner = (x: number, y: number) => {
             seen.add(line.p2);
             corner.lines.push(createLine(line.p2, targetPoint));
             return true;
-
         });
 
         drawQueue.push(corner);
@@ -479,8 +477,20 @@ export const requestRender = () => {
 }
 
 const render = () => {
-    const { ctx } = view;
-    drawAxes();
+    const { ctx, w, h } = view;
+
+    ctx.fillStyle = "#f6f8fb";
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = 'rgba(41, 46, 56, 0.12)';
+    for (let y = 24; y < h; y += 34) {
+        for (let x = 24; x < w; x += 34) {
+            ctx.beginPath();
+            ctx.arc(x, y, 1.7, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+
+    //drawAxes();
 
     for (const obj of drawQueue) {
         if (obj.type === "circle") {
